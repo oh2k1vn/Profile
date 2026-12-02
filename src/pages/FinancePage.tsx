@@ -3,6 +3,7 @@ import { Plus, RefreshCw, Search } from 'lucide-react';
 import CreditCardRolloverModal from '../components/finance/CreditCardRolloverModal';
 import DebtFormModal, { type DebtFormData } from '../components/finance/DebtFormModal';
 import FinanceAlertBanner from '../components/finance/FinanceAlertBanner';
+import FinanceCicAdvisor from '../components/finance/FinanceCicAdvisor';
 import FinanceDtiCard from '../components/finance/FinanceDtiCard';
 import FinanceSummaryCards from '../components/finance/FinanceSummaryCards';
 import FinanceTable from '../components/finance/FinanceTable';
@@ -13,28 +14,21 @@ import type { DebtCategory, DebtRecord, DebtStatus } from '../types/database';
 
 export default function FinancePage() {
   const {
-    items,
-    loading,
-    saving,
-    error,
-    stats,
-    upcomingAlerts,
-    duplicateCount,
-    loadItems,
-    saveItem,
-    quickPay,
-    confirmRollover,
-    removeItem,
-    cleanDuplicates,
+    items, loading, saving, error, stats, upcomingAlerts, duplicateCount,
+    loadItems, saveItem, quickPay, confirmRollover, removeItem, cleanDuplicates,
   } = useFinanceItems();
 
   const [categoryFilter, setCategoryFilter] = useState<DebtCategory | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<DebtStatus | 'all'>('all');
   const [search, setSearch] = useState('');
-
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<DebtRecord | null>(null);
   const [rolloverCard, setRolloverCard] = useState<DebtRecord | null>(null);
+
+  const openEditModal = (item: DebtRecord | null) => {
+    setEditingItem(item);
+    setModalOpen(true);
+  };
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -83,8 +77,7 @@ export default function FinancePage() {
             type="button"
             onClick={() => {
               audioService.playClick();
-              setEditingItem(null);
-              setModalOpen(true);
+              openEditModal(null);
             }}
             className="liquid-glass-accent-btn flex-1 sm:flex-none justify-center rounded-full px-4 py-2 text-xs font-medium text-white inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
@@ -114,24 +107,10 @@ export default function FinancePage() {
         </div>
       )}
 
-      <FinanceAlertBanner
-        alerts={upcomingAlerts}
-        onSelectItem={(item) => {
-          setEditingItem(item);
-          setModalOpen(true);
-        }}
-      />
-
-      <FinanceSummaryCards
-        stats={stats}
-        categoryFilter={categoryFilter}
-        onSelectCategory={setCategoryFilter}
-      />
-
-      <FinanceDtiCard
-        monthlyObligation={stats.monthlyTotal}
-        rolloverFees={stats.totalRolloverFees}
-      />
+      <FinanceAlertBanner alerts={upcomingAlerts} onSelectItem={openEditModal} />
+      <FinanceSummaryCards stats={stats} categoryFilter={categoryFilter} onSelectCategory={setCategoryFilter} />
+      <FinanceDtiCard monthlyObligation={stats.monthlyTotal} rolloverFees={stats.totalRolloverFees} />
+      <FinanceCicAdvisor items={items} onSelectItem={openEditModal} />
 
       <div className="flex flex-col sm:flex-row gap-2.5">
         <div className="relative flex-1">
@@ -163,10 +142,7 @@ export default function FinancePage() {
         loading={loading}
         onQuickPay={quickPay}
         onRollover={setRolloverCard}
-        onEdit={(item) => {
-          setEditingItem(item);
-          setModalOpen(true);
-        }}
+        onEdit={openEditModal}
         onDelete={removeItem}
         onSeedDefaults={() => {
           audioService.playClick();

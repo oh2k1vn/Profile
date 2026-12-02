@@ -80,19 +80,19 @@ export default function FinanceDtiCard({
 
   return (
     <section className="liquid-glass rounded-3xl p-4 sm:p-5 space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
             <Activity className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-white truncate">Tỷ lệ chi trả / Thu nhập (DTI)</h2>
-            <p className="text-[11px] text-slate-400 truncate">Ngưỡng khuyến nghị ≤ 30% an toàn, ≤ 43% kiểm soát</p>
+            <h2 className="text-sm font-semibold text-white">Tỷ lệ chi trả / Thu nhập (DTI)</h2>
+            <p className="text-[11px] text-slate-400">Ngưỡng khuyến nghị ≤ 30% an toàn, ≤ 43% kiểm soát</p>
           </div>
         </div>
 
         {hasIncome && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pl-10 sm:pl-0">
             <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${level.badgeClass}`}>
               {level.label}
             </span>

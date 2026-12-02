@@ -128,14 +128,14 @@ export default function CreditCardRolloverModal({
                 audioService.playClick();
                 onClose();
               }}
-              className="liquid-glass-pill rounded-full px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+              className="liquid-glass-pill flex-1 sm:flex-none justify-center rounded-full px-4 py-2.5 sm:py-2 text-xs font-medium text-slate-300 hover:text-white whitespace-nowrap cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="liquid-glass-accent-btn rounded-full px-5 py-2 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+              className="liquid-glass-accent-btn flex-1 sm:flex-none justify-center rounded-full px-5 py-2.5 sm:py-2 text-xs font-medium text-white disabled:opacity-50 whitespace-nowrap cursor-pointer"
             >
               {saving ? 'Đang cập nhật...' : `Xác nhận đáo (${formatVND(feeAmount)})`}
             </button>
