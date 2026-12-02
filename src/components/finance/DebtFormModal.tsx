@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { audioService } from '../../services/audioService';
 import type { DebtRecord } from '../../types/database';
@@ -40,14 +40,28 @@ export default function DebtFormModal({
   onClose,
   onSubmit,
 }: DebtFormModalProps) {
-  const [form, setForm] = useState<DebtFormData>(DEFAULT_FORM);
-  const [error, setError] = useState<string | null>(null);
+  if (!isOpen) return null;
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setError(null);
-    if (initialData) {
-      setForm({
+  return (
+    <DebtFormModalContent
+      key={initialData ? JSON.stringify(initialData) : 'new'}
+      initialData={initialData}
+      saving={saving}
+      onClose={onClose}
+      onSubmit={onSubmit}
+    />
+  );
+}
+
+function DebtFormModalContent({
+  initialData,
+  saving,
+  onClose,
+  onSubmit,
+}: Omit<DebtFormModalProps, 'isOpen'>) {
+  const [form, setForm] = useState<DebtFormData>(() =>
+    initialData
+      ? {
         title: initialData.title || '',
         category: initialData.category || 'credit_card',
         lender: initialData.lender || '',
@@ -64,32 +78,16 @@ export default function DebtFormModal({
         dueDate: initialData.dueDate || '',
         status: initialData.status || 'active',
         notes: initialData.notes || '',
-      });
-    } else {
-      setForm({ ...DEFAULT_FORM, startDate: new Date().toISOString().slice(0, 10) });
-    }
-  }, [isOpen, initialData]);
-
-  if (!isOpen) return null;
+      }
+      : { ...DEFAULT_FORM, startDate: new Date().toISOString().slice(0, 10) },
+  );
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!form.title.trim()) {
-      audioService.playError();
-      setError('Vui lòng nhập tên khoản mục.');
-      return;
-    }
-    if (form.totalAmount <= 0) {
-      audioService.playError();
-      setError('Tổng giá trị phải lớn hơn 0.');
-      return;
-    }
-
     audioService.playClick();
-    setError(null);
     await onSubmit({
       ...form,
-      title: form.title.trim(),
+      title: form.title.trim() || 'Khoản mục mới',
       lender: form.lender.trim(),
       notes: form.notes.trim(),
     });
@@ -116,14 +114,8 @@ export default function DebtFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5 text-sm">
+        <form noValidate onSubmit={handleSubmit} className="space-y-3.5 text-sm">
           <DebtFormFields form={form} onChange={setForm} />
-
-          {error && (
-            <p className="rounded-2xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-300">
-              {error}
-            </p>
-          )}
 
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button

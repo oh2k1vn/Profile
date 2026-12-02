@@ -1,5 +1,6 @@
 import { DEBT_CATEGORIES } from '../../constants/finance';
 import type { DebtCategory, DebtRecord, DebtStatus } from '../../types/database';
+import FormattedNumberInput from '../common/FormattedNumberInput';
 
 export type DebtFormData = Omit<DebtRecord, 'id' | 'createdAt' | 'updatedAt'>;
 
@@ -13,7 +14,7 @@ export default function DebtFormFields({ form, onChange }: DebtFormFieldsProps) 
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-xs text-slate-300">Tên khoản mục / Thẻ *</label>
+          <label className="text-xs text-slate-300">Tên khoản mục / Thẻ</label>
           <input
             type="text"
             value={form.title}
@@ -68,46 +69,30 @@ export default function DebtFormFields({ form, onChange }: DebtFormFieldsProps) 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="space-y-1">
           <label className="text-xs text-slate-300">Gốc ban đầu</label>
-          <input
-            type="number"
-            min={0}
-            step={1000}
-            value={form.principalAmount ?? 0}
-            onChange={(e) => onChange({ ...form, principalAmount: Number(e.target.value) })}
-            className="glass-input w-full rounded-2xl px-3 py-2 text-sm"
+          <FormattedNumberInput
+            value={form.principalAmount}
+            onChange={(val) => onChange({ ...form, principalAmount: val })}
           />
         </div>
         <div className="space-y-1">
-          <label className="text-xs text-slate-300">Tổng tất toán *</label>
-          <input
-            type="number"
-            min={0}
-            step={1000}
+          <label className="text-xs text-slate-300">Tổng tất toán</label>
+          <FormattedNumberInput
             value={form.totalAmount}
-            onChange={(e) => onChange({ ...form, totalAmount: Number(e.target.value) })}
-            className="glass-input w-full rounded-2xl px-3 py-2 text-sm"
+            onChange={(val) => onChange({ ...form, totalAmount: val })}
           />
         </div>
         <div className="space-y-1">
           <label className="text-xs text-slate-300">Đã thanh toán</label>
-          <input
-            type="number"
-            min={0}
-            step={1000}
+          <FormattedNumberInput
             value={form.paidAmount}
-            onChange={(e) => onChange({ ...form, paidAmount: Number(e.target.value) })}
-            className="glass-input w-full rounded-2xl px-3 py-2 text-sm"
+            onChange={(val) => onChange({ ...form, paidAmount: val })}
           />
         </div>
         <div className="space-y-1">
           <label className="text-xs text-slate-300">Trong kỳ / Tối thiểu</label>
-          <input
-            type="number"
-            min={0}
-            step={1000}
+          <FormattedNumberInput
             value={form.monthlyPayment}
-            onChange={(e) => onChange({ ...form, monthlyPayment: Number(e.target.value) })}
-            className="glass-input w-full rounded-2xl px-3 py-2 text-sm"
+            onChange={(val) => onChange({ ...form, monthlyPayment: val })}
           />
         </div>
       </div>
@@ -115,22 +100,16 @@ export default function DebtFormFields({ form, onChange }: DebtFormFieldsProps) 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="space-y-1">
           <label className="text-xs text-slate-300">Kỳ hiện tại</label>
-          <input
-            type="number"
-            min={0}
-            value={form.currentTerm ?? 0}
-            onChange={(e) => onChange({ ...form, currentTerm: Number(e.target.value) })}
-            className="glass-input w-full rounded-2xl px-3 py-2 text-sm"
+          <FormattedNumberInput
+            value={form.currentTerm}
+            onChange={(val) => onChange({ ...form, currentTerm: val })}
           />
         </div>
         <div className="space-y-1">
           <label className="text-xs text-slate-300">Tổng số kỳ</label>
-          <input
-            type="number"
-            min={0}
-            value={form.totalTerms ?? 0}
-            onChange={(e) => onChange({ ...form, totalTerms: Number(e.target.value) })}
-            className="glass-input w-full rounded-2xl px-3 py-2 text-sm"
+          <FormattedNumberInput
+            value={form.totalTerms}
+            onChange={(val) => onChange({ ...form, totalTerms: val })}
           />
           {(form.totalTerms ?? 0) > 0 && (
             <p className="text-[10px] text-indigo-300">
@@ -140,13 +119,9 @@ export default function DebtFormFields({ form, onChange }: DebtFormFieldsProps) 
         </div>
         <div className="space-y-1">
           <label className="text-xs text-slate-300">Ngày định kỳ</label>
-          <input
-            type="number"
-            min={1}
-            max={31}
+          <FormattedNumberInput
             value={form.dueDay}
-            onChange={(e) => onChange({ ...form, dueDay: Number(e.target.value) })}
-            className="glass-input w-full rounded-2xl px-3 py-2 text-sm"
+            onChange={(val) => onChange({ ...form, dueDay: val })}
           />
         </div>
         <div className="space-y-1">
@@ -163,13 +138,11 @@ export default function DebtFormFields({ form, onChange }: DebtFormFieldsProps) 
       {form.category === 'credit_card' && (
         <div className="space-y-1">
           <label className="text-xs text-slate-300">Phí dịch vụ đáo thẻ (%)</label>
-          <input
-            type="number"
-            min={0}
-            step={0.1}
+          <FormattedNumberInput
             value={form.rolloverFeeRate ?? 2.2}
-            onChange={(e) => onChange({ ...form, rolloverFeeRate: Number(e.target.value) })}
-            className="glass-input w-full sm:w-1/2 rounded-2xl px-3.5 py-2 text-sm"
+            decimalScale={2}
+            onChange={(val) => onChange({ ...form, rolloverFeeRate: val })}
+            className="glass-input w-full sm:w-1/2 rounded-2xl px-3.5 py-2 text-sm tabular-nums"
           />
         </div>
       )}

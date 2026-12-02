@@ -3,6 +3,7 @@ import { Plus, RefreshCw, Search } from 'lucide-react';
 import CreditCardRolloverModal from '../components/finance/CreditCardRolloverModal';
 import DebtFormModal, { type DebtFormData } from '../components/finance/DebtFormModal';
 import FinanceAlertBanner from '../components/finance/FinanceAlertBanner';
+import FinanceDtiCard from '../components/finance/FinanceDtiCard';
 import FinanceSummaryCards from '../components/finance/FinanceSummaryCards';
 import FinanceTable from '../components/finance/FinanceTable';
 import { getNextPaymentTimestamp } from '../constants/finance';
@@ -125,6 +126,11 @@ export default function FinancePage() {
         stats={stats}
         categoryFilter={categoryFilter}
         onSelectCategory={setCategoryFilter}
+      />
+
+      <FinanceDtiCard
+        monthlyObligation={stats.monthlyTotal}
+        rolloverFees={stats.totalRolloverFees}
       />
 
       <div className="flex flex-col sm:flex-row gap-2.5">
