@@ -30,6 +30,7 @@ const DEFAULT_FORM: DebtFormData = {
   startDate: new Date().toISOString().slice(0, 10),
   dueDate: '',
   status: 'active',
+  affectsCic: true,
   notes: '',
 };
 
@@ -77,6 +78,9 @@ function DebtFormModalContent({
         startDate: initialData.startDate || '',
         dueDate: initialData.dueDate || '',
         status: initialData.status || 'active',
+        affectsCic: initialData.affectsCic !== undefined
+          ? Boolean(initialData.affectsCic)
+          : initialData.category !== 'personal_loan',
         notes: initialData.notes || '',
       }
       : { ...DEFAULT_FORM, startDate: new Date().toISOString().slice(0, 10) },

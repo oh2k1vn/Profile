@@ -147,6 +147,18 @@ export default function DebtFormFields({ form, onChange }: DebtFormFieldsProps) 
         </div>
       )}
 
+      <label className="flex items-center gap-2.5 liquid-glass-pill rounded-2xl px-3.5 py-2.5 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={form.affectsCic ?? form.category !== 'personal_loan'}
+          onChange={(e) => onChange({ ...form, affectsCic: e.target.checked })}
+          className="h-4 w-4 accent-sky-400 rounded cursor-pointer"
+        />
+        <span className="text-xs text-slate-200">
+          Khoản này đứng tên tôi (tính vào đánh giá CIC)
+        </span>
+      </label>
+
       <div className="space-y-1">
         <label className="text-xs text-slate-300">Ghi chú</label>
         <textarea

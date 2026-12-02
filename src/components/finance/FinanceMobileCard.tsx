@@ -11,6 +11,7 @@ import {
 } from '../../constants/finance';
 import { audioService } from '../../services/audioService';
 import type { DebtRecord } from '../../types/database';
+import { isMyCicAccount } from '../../utils/cicAdvisor';
 
 interface FinanceMobileCardProps {
   item: DebtRecord;
@@ -63,6 +64,11 @@ export default function FinanceMobileCard({
         {totalTerms > 0 && (
           <span className="whitespace-nowrap rounded-full bg-indigo-500/15 border border-indigo-400/30 px-2 py-0.5 text-[10px] text-indigo-300">
             {currentTerm}/{totalTerms} kỳ • Còn {remainingTerms} kỳ
+          </span>
+        )}
+        {!isMyCicAccount(item) && (
+          <span className="whitespace-nowrap rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] text-slate-400">
+            Không tính CIC
           </span>
         )}
         {dueAlert ? (

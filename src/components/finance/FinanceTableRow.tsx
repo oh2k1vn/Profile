@@ -11,6 +11,7 @@ import {
 } from '../../constants/finance';
 import { audioService } from '../../services/audioService';
 import type { DebtRecord } from '../../types/database';
+import { isMyCicAccount } from '../../utils/cicAdvisor';
 
 interface FinanceTableRowProps {
   item: DebtRecord;
@@ -51,6 +52,11 @@ export default function FinanceTableRow({
             <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-medium text-indigo-300 whitespace-nowrap">
               {currentTerm}/{totalTerms} kỳ
               {remainingTerms > 0 ? ` • Còn ${remainingTerms} kỳ` : ' • Đủ kỳ'}
+            </span>
+          )}
+          {!isMyCicAccount(item) && (
+            <span className="inline-block rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] text-slate-400 whitespace-nowrap">
+              Không tính CIC
             </span>
           )}
           {dueAlert ? (

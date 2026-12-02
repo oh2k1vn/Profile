@@ -103,6 +103,7 @@ export interface DebtRecord extends SheetRecord {
   startDate: string;
   dueDate: string;
   status: DebtStatus;
+  affectsCic?: boolean;
   notes: string;
 }
 
@@ -129,5 +130,5 @@ export const SHEETS_SCHEMA: Record<string, readonly string[]> = {
   Posts: ['id', 'title', 'slug', 'excerpt', 'content', 'coverImage', 'categoryId', 'tags', 'published', 'publishedAt', 'createdAt', 'updatedAt'],
   Categories: ['id', 'name', 'slug', 'description', 'color', 'createdAt', 'updatedAt'],
   Guestbook: ['id', 'author', 'message', 'emoji', 'website', 'approved', 'createdAt', 'updatedAt'],
-  Debts: ['id', 'title', 'category', 'lender', 'principalAmount', 'totalAmount', 'paidAmount', 'monthlyPayment', 'interestRate', 'rolloverFeeRate', 'currentTerm', 'totalTerms', 'dueDay', 'startDate', 'dueDate', 'status', 'notes', 'createdAt', 'updatedAt'],
+  Debts: ['id', 'title', 'category', 'lender', 'principalAmount', 'totalAmount', 'paidAmount', 'monthlyPayment', 'interestRate', 'rolloverFeeRate', 'currentTerm', 'totalTerms', 'dueDay', 'startDate', 'dueDate', 'status', 'affectsCic', 'notes', 'createdAt', 'updatedAt'],
 };
