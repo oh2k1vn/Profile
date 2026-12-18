@@ -6,13 +6,21 @@ const globalForDb = globalThis as unknown as {
   postgresClient: ReturnType<typeof postgres> | undefined;
 };
 
+function getDatabaseUrl(): string | undefined {
+  return (
+    process.env.DATABASE_URL ??
+    process.env.PROFILE_POSTGRES_PRISMA_URL ??
+    process.env.PROFILE_POSTGRES_URL
+  );
+}
+
 export function isDrizzleConfigured(): boolean {
-  const url = process.env.DATABASE_URL;
+  const url = getDatabaseUrl();
   return Boolean(url && !url.includes('[YOUR-DATABASE-PASSWORD]'));
 }
 
 function createPostgresClient() {
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = getDatabaseUrl();
   if (!connectionString || connectionString.includes('[YOUR-DATABASE-PASSWORD]')) {
     throw new Error(
       'DATABASE_URL is not configured with a valid database password.',
