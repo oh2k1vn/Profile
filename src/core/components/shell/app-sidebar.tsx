@@ -3,6 +3,7 @@
 import { Layers, LayoutDashboard } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import type { UserRole, WorkspaceWithOwner } from '@/core/db/schema/core';
 import { cn } from '@/core/lib/utils';
 import { resolveModuleIcon } from '@/core/registry/icon-resolver';
 import {
@@ -12,10 +13,20 @@ import {
 import type { ModuleDefinition, ModuleGroup } from '@/core/registry/types';
 import { useAppStore } from '@/core/stores/use-app-store';
 
-export function AppSidebar() {
+interface AppSidebarProps {
+  userRole: UserRole;
+  workspaces: WorkspaceWithOwner[];
+}
+
+export function AppSidebar({ userRole, workspaces }: AppSidebarProps) {
   const pathname = usePathname();
   const sidebarOpen = useAppStore((state) => state.sidebarOpen);
-  const enabledModules = getEnabledModules();
+  const activeWorkspaceId = useAppStore((state) => state.activeWorkspaceId);
+  const activeWorkspace = workspaces.find((ws) => ws.id === activeWorkspaceId);
+  const enabledModules = getEnabledModules(
+    userRole,
+    activeWorkspace?.allowedModules,
+  );
 
   const groupedModules = enabledModules.reduce<
     Partial<Record<ModuleGroup, ModuleDefinition[]>>

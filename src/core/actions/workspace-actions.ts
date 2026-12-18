@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { getRequiredSessionUser } from '@/core/auth/session';
+import { getRequiredAdminUser } from '@/core/auth/session';
 import { getDb, isDrizzleConfigured } from '@/core/db';
 import { workspaces, type WorkspaceRow } from '@/core/db/schema';
 import {
@@ -49,7 +49,7 @@ async function createWorkspaceViaSupabase(
       icon,
       is_default: false,
     })
-    .select('id, user_id, name, slug, icon, is_default, created_at, updated_at')
+    .select('id, user_id, name, slug, icon, is_default, allowed_modules, created_at, updated_at')
     .single();
 
   if (!data) {
@@ -63,6 +63,9 @@ async function createWorkspaceViaSupabase(
     slug: data.slug as string,
     icon: data.icon as string,
     isDefault: data.is_default as boolean,
+    allowedModules: Array.isArray(data.allowed_modules)
+      ? (data.allowed_modules as string[])
+      : null,
     createdAt: new Date(data.created_at as string),
     updatedAt: new Date(data.updated_at as string),
   };
@@ -80,7 +83,7 @@ export async function createWorkspaceAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const user = await getRequiredAdminUser();
     const slug = toSlug(parsed.data.name);
 
     if (!isDrizzleConfigured()) {

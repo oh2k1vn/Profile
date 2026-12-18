@@ -1,3 +1,4 @@
+import type { UserRole } from '@/core/db/schema/core';
 import type { ModuleDefinition, ModuleGroup, ModuleGroupMeta } from './types';
 
 export const MODULE_GROUPS: Record<ModuleGroup, ModuleGroupMeta> = {
@@ -55,6 +56,19 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
     keywords: ['note', 'resource', 'bookmark', 'ghi chú', 'tài nguyên'],
   },
   {
+    id: 'admin',
+    name: 'Quản trị User & Workspace',
+    description:
+      'Tạo tài khoản cấp dưới, cấp Workspace và theo dõi toàn bộ Workspace hệ thống.',
+    iconName: 'shield-check',
+    route: '/admin',
+    group: 'system',
+    order: 9,
+    enabled: true,
+    permissions: ['admin'],
+    keywords: ['admin', 'user', 'workspace', 'quản trị', 'tài khoản', 'phân quyền'],
+  },
+  {
     id: 'account',
     name: 'Tài khoản',
     description: 'Cập nhật hồ sơ cá nhân và đổi mật khẩu đăng nhập.',
@@ -67,10 +81,46 @@ export const MODULE_REGISTRY: readonly ModuleDefinition[] = [
   },
 ];
 
-export function getEnabledModules(): ModuleDefinition[] {
-  return MODULE_REGISTRY.filter((mod) => mod.enabled).sort(
-    (a, b) => a.order - b.order,
-  );
+export function getAssignableModules(): ModuleDefinition[] {
+  return MODULE_REGISTRY.filter(
+    (mod) => mod.enabled && mod.group !== 'system',
+  ).sort((a, b) => a.order - b.order);
+}
+
+export function getEnabledModules(
+  role: UserRole = 'user',
+  allowedModules?: string[] | null,
+): ModuleDefinition[] {
+  return MODULE_REGISTRY.filter((mod) => {
+    if (!mod.enabled) return false;
+    if (mod.permissions && mod.permissions.length > 0) {
+      return mod.permissions.includes(role);
+    }
+    if (
+      role !== 'admin' &&
+      mod.group !== 'system' &&
+      Array.isArray(allowedModules)
+    ) {
+      return allowedModules.includes(mod.id);
+    }
+    return true;
+  }).sort((a, b) => a.order - b.order);
+}
+
+export function isModuleAllowedForWorkspace(
+  moduleId: string,
+  role: UserRole,
+  allowedModules?: string[] | null,
+): boolean {
+  if (role === 'admin') return true;
+  const mod = getModuleById(moduleId);
+  if (!mod) return false;
+  if (mod.permissions && mod.permissions.length > 0) {
+    return mod.permissions.includes(role);
+  }
+  if (mod.group === 'system') return true;
+  if (!Array.isArray(allowedModules)) return true;
+  return allowedModules.includes(moduleId);
 }
 
 export function getModuleById(id: string): ModuleDefinition | undefined {

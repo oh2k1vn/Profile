@@ -10,6 +10,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import { workspaceIdOrAllSchema } from '@/core/auth/workspace-constants';
 import { users, workspaces } from '@/core/db/schema/core';
 
 export const debtTypeValues = [
@@ -162,7 +163,7 @@ export const financeTransactions = pgTable(
 
 export const debtInputSchema = z.object({
   id: z.string().uuid().optional(),
-  workspaceId: z.string().uuid('Workspace ID không hợp lệ'),
+  workspaceId: workspaceIdOrAllSchema,
   name: z
     .string()
     .trim()
@@ -191,7 +192,7 @@ export const debtInputSchema = z.object({
 
 export const transactionInputSchema = z.object({
   id: z.string().uuid().optional(),
-  workspaceId: z.string().uuid('Workspace ID không hợp lệ'),
+  workspaceId: workspaceIdOrAllSchema,
   debtId: z.string().trim(),
   title: z
     .string()

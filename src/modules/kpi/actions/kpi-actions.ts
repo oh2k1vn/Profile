@@ -3,7 +3,12 @@
 import { and, desc, eq, type SQL } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { getRequiredSessionUser } from '@/core/auth/session';
+import {
+  getRequiredSessionUser,
+  resolveWorkspaceScope,
+  type ResolvedWorkspaceScope,
+} from '@/core/auth/session';
+import { workspaceIdOrAllSchema } from '@/core/auth/workspace-constants';
 import { getDb, isDrizzleConfigured } from '@/core/db';
 import { scopeByOwner } from '@/core/db/helpers';
 import { activityLogs } from '@/core/db/schema/core';
@@ -12,6 +17,7 @@ import {
   actionSuccess,
   type ActionResult,
 } from '@/core/types/action-result';
+import { createSupabaseAdminClient } from '@/core/utils/supabase/admin';
 import { createSupabaseServerClient } from '@/core/utils/supabase/server';
 import { KPI_DEFAULT_PAGE_SIZE } from '../constants';
 import {
@@ -39,7 +45,7 @@ import type {
 } from '../types';
 
 const filterSchema = z.object({
-  workspaceId: z.string().uuid('Workspace ID không hợp lệ'),
+  workspaceId: workspaceIdOrAllSchema,
   periodKey: z
     .string()
     .regex(/^\d{4}-Q[1-4]$/, 'Kỳ KPI phải có định dạng YYYY-Q1..Q4'),
@@ -52,7 +58,7 @@ const filterSchema = z.object({
 
 const deleteSchema = z.object({
   id: z.string().uuid(),
-  workspaceId: z.string().uuid(),
+  workspaceId: workspaceIdOrAllSchema,
 });
 
 interface SupabaseKpiItemRow {
@@ -257,28 +263,41 @@ function applyClientFilters(
 }
 
 async function getOverviewViaSupabase(
-  userId: string,
+  scope: ResolvedWorkspaceScope,
   params: z.infer<typeof filterSchema>,
 ): Promise<KpiOverviewResult> {
-  const supabase = await createSupabaseServerClient();
+  const supabase = scope.isCrossUserAccess
+    ? createSupabaseAdminClient()
+    : await createSupabaseServerClient();
+
+  const baseItemsQuery = supabase
+    .from('kpi_items')
+    .select(
+      'id, workspace_id, title, category, prt_size, status, period_key, started_at, dev_completed_at, bug_fixed_at, metadata, created_at, updated_at',
+    )
+    .eq('period_key', params.periodKey)
+    .order('created_at', { ascending: false });
+
+  const baseTargetQuery = supabase
+    .from('kpi_targets')
+    .select('period_key, target_small, target_medium, target_large')
+    .eq('period_key', params.periodKey);
 
   const [itemsRes, targetRes] = await Promise.all([
-    supabase
-      .from('kpi_items')
-      .select(
-        'id, workspace_id, title, category, prt_size, status, period_key, started_at, dev_completed_at, bug_fixed_at, metadata, created_at, updated_at',
-      )
-      .eq('user_id', userId)
-      .eq('workspace_id', params.workspaceId)
-      .eq('period_key', params.periodKey)
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('kpi_targets')
-      .select('period_key, target_small, target_medium, target_large')
-      .eq('user_id', userId)
-      .eq('workspace_id', params.workspaceId)
-      .eq('period_key', params.periodKey)
-      .maybeSingle(),
+    scope.mode === 'all'
+      ? baseItemsQuery
+      : baseItemsQuery
+          .eq('user_id', scope.userId)
+          .eq('workspace_id', scope.workspaceId),
+    scope.mode === 'all'
+      ? baseTargetQuery
+          .eq('user_id', scope.userId)
+          .eq('workspace_id', scope.workspaceId)
+          .maybeSingle()
+      : baseTargetQuery
+          .eq('user_id', scope.userId)
+          .eq('workspace_id', scope.workspaceId)
+          .maybeSingle(),
   ]);
 
   const allPeriodItems = ((itemsRes.data ?? []) as SupabaseKpiItemRow[]).map(
@@ -320,19 +339,23 @@ export async function getKpiOverviewAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
     const params = parsed.data;
+    const scope = await resolveWorkspaceScope(sessionUser, params.workspaceId);
 
     if (!isDrizzleConfigured()) {
-      return actionSuccess(await getOverviewViaSupabase(user.id, params));
+      return actionSuccess(await getOverviewViaSupabase(scope, params));
     }
 
     try {
       const db = getDb();
-      const baseScope = and(
-        scopeByOwner(kpiItems, user.id, params.workspaceId),
-        eq(kpiItems.periodKey, params.periodKey),
-      ) as SQL;
+      const baseScope =
+        scope.mode === 'all'
+          ? eq(kpiItems.periodKey, params.periodKey)
+          : (and(
+              scopeByOwner(kpiItems, scope.userId, scope.workspaceId),
+              eq(kpiItems.periodKey, params.periodKey),
+            ) as SQL);
 
       const [rawItems, targetRows] = await Promise.all([
         db
@@ -364,7 +387,7 @@ export async function getKpiOverviewAction(
           .from(kpiTargets)
           .where(
             and(
-              scopeByOwner(kpiTargets, user.id, params.workspaceId),
+              scopeByOwner(kpiTargets, scope.userId, scope.workspaceId),
               eq(kpiTargets.periodKey, params.periodKey),
             ),
           )
@@ -413,7 +436,7 @@ export async function getKpiOverviewAction(
         stats,
       });
     } catch {
-      return actionSuccess(await getOverviewViaSupabase(user.id, params));
+      return actionSuccess(await getOverviewViaSupabase(scope, params));
     }
   } catch {
     return actionError('Không thể tải dữ liệu KPI.');
@@ -426,6 +449,7 @@ async function logKpiActivity(
   entityId: string,
   action: string,
   title: string,
+  useAdminClient = false,
 ): Promise<void> {
   if (isDrizzleConfigured()) {
     try {
@@ -443,7 +467,9 @@ async function logKpiActivity(
       // Fallback below
     }
   }
-  const supabase = await createSupabaseServerClient();
+  const supabase = useAdminClient
+    ? createSupabaseAdminClient()
+    : await createSupabaseServerClient();
   await supabase.from('activity_logs').insert({
     user_id: userId,
     workspace_id: workspaceId,
@@ -466,8 +492,9 @@ export async function upsertKpiItemAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
     const data = parsed.data;
+    const scope = await resolveWorkspaceScope(sessionUser, data.workspaceId);
     const prtSize = data.category === 'prt' ? (data.prtSize ?? null) : null;
     const metadata = kpiMetadataSchema.parse({
       prdUrl: data.category === 'prt' ? data.prdUrl : '',
@@ -502,10 +529,12 @@ export async function upsertKpiItemAction(
               updatedAt: new Date(),
             })
             .where(
-              and(
-                eq(kpiItems.id, data.id),
-                scopeByOwner(kpiItems, user.id, data.workspaceId),
-              ),
+              scope.mode === 'all'
+                ? eq(kpiItems.id, data.id)
+                : and(
+                    eq(kpiItems.id, data.id),
+                    scopeByOwner(kpiItems, scope.userId, scope.workspaceId),
+                  ),
             )
             .returning({ id: kpiItems.id });
           savedId = updated?.id;
@@ -513,8 +542,8 @@ export async function upsertKpiItemAction(
           const [inserted] = await db
             .insert(kpiItems)
             .values({
-              userId: user.id,
-              workspaceId: data.workspaceId,
+              userId: scope.userId,
+              workspaceId: scope.workspaceId,
               title: data.title,
               category: data.category,
               prtSize,
@@ -534,10 +563,12 @@ export async function upsertKpiItemAction(
     }
 
     if (!savedId) {
-      const supabase = await createSupabaseServerClient();
+      const supabase = scope.isCrossUserAccess
+        ? createSupabaseAdminClient()
+        : await createSupabaseServerClient();
       const payload = {
-        user_id: user.id,
-        workspace_id: data.workspaceId,
+        user_id: scope.userId,
+        workspace_id: scope.workspaceId,
         title: data.title,
         category: data.category,
         prt_size: prtSize,
@@ -551,12 +582,32 @@ export async function upsertKpiItemAction(
       };
 
       if (data.id) {
-        const { data: updated } = await supabase
+        const updateQuery = supabase
           .from('kpi_items')
-          .update(payload)
-          .eq('id', data.id)
-          .eq('user_id', user.id)
-          .eq('workspace_id', data.workspaceId)
+          .update(
+            scope.mode === 'all'
+              ? {
+                  title: data.title,
+                  category: data.category,
+                  prt_size: prtSize,
+                  status: data.status,
+                  period_key: data.periodKey,
+                  started_at: startedAt,
+                  dev_completed_at: devCompletedAt,
+                  bug_fixed_at: bugFixedAt,
+                  metadata,
+                  updated_at: new Date().toISOString(),
+                }
+              : payload,
+          )
+          .eq('id', data.id);
+        const { data: updated } = await (
+          scope.mode === 'all'
+            ? updateQuery
+            : updateQuery
+                .eq('user_id', scope.userId)
+                .eq('workspace_id', scope.workspaceId)
+        )
           .select('id')
           .single();
         savedId = updated?.id as string | undefined;
@@ -575,11 +626,12 @@ export async function upsertKpiItemAction(
     }
 
     await logKpiActivity(
-      user.id,
-      data.workspaceId,
+      scope.userId,
+      scope.workspaceId,
       savedId,
       data.id ? 'updated' : 'created',
       data.title,
+      scope.isCrossUserAccess,
     );
 
     revalidatePath('/kpi');
@@ -600,7 +652,8 @@ export async function deleteKpiItemAction(input: {
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
+    const scope = await resolveWorkspaceScope(sessionUser, parsed.data.workspaceId);
     let deleted = false;
 
     if (isDrizzleConfigured()) {
@@ -609,10 +662,12 @@ export async function deleteKpiItemAction(input: {
         const [row] = await db
           .delete(kpiItems)
           .where(
-            and(
-              eq(kpiItems.id, parsed.data.id),
-              scopeByOwner(kpiItems, user.id, parsed.data.workspaceId),
-            ),
+            scope.mode === 'all'
+              ? eq(kpiItems.id, parsed.data.id)
+              : and(
+                  eq(kpiItems.id, parsed.data.id),
+                  scopeByOwner(kpiItems, scope.userId, scope.workspaceId),
+                ),
           )
           .returning({ id: kpiItems.id });
         deleted = Boolean(row?.id);
@@ -622,13 +677,20 @@ export async function deleteKpiItemAction(input: {
     }
 
     if (!deleted) {
-      const supabase = await createSupabaseServerClient();
-      const { error } = await supabase
+      const supabase = scope.isCrossUserAccess
+        ? createSupabaseAdminClient()
+        : await createSupabaseServerClient();
+      const delQuery = supabase
         .from('kpi_items')
         .delete()
-        .eq('id', parsed.data.id)
-        .eq('user_id', user.id)
-        .eq('workspace_id', parsed.data.workspaceId);
+        .eq('id', parsed.data.id);
+      const { error } = await (
+        scope.mode === 'all'
+          ? delQuery
+          : delQuery
+              .eq('user_id', scope.userId)
+              .eq('workspace_id', scope.workspaceId)
+      );
       deleted = !error;
     }
 
@@ -656,8 +718,9 @@ export async function upsertKpiTargetAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
     const data = parsed.data;
+    const scope = await resolveWorkspaceScope(sessionUser, data.workspaceId);
     let saved = false;
 
     if (isDrizzleConfigured()) {
@@ -666,8 +729,8 @@ export async function upsertKpiTargetAction(
         await db
           .insert(kpiTargets)
           .values({
-            userId: user.id,
-            workspaceId: data.workspaceId,
+            userId: scope.userId,
+            workspaceId: scope.workspaceId,
             periodKey: data.periodKey,
             targetSmall: data.targetSmall,
             targetMedium: data.targetMedium,
@@ -689,11 +752,13 @@ export async function upsertKpiTargetAction(
     }
 
     if (!saved) {
-      const supabase = await createSupabaseServerClient();
+      const supabase = scope.isCrossUserAccess
+        ? createSupabaseAdminClient()
+        : await createSupabaseServerClient();
       const { error } = await supabase.from('kpi_targets').upsert(
         {
-          user_id: user.id,
-          workspace_id: data.workspaceId,
+          user_id: scope.userId,
+          workspace_id: scope.workspaceId,
           period_key: data.periodKey,
           target_small: data.targetSmall,
           target_medium: data.targetMedium,

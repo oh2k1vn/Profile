@@ -8,13 +8,23 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { createWorkspaceAction } from '@/core/actions/workspace-actions';
-import type { WorkspaceRow } from '@/core/db/schema';
+import { ALL_WORKSPACES_ID } from '@/core/auth/workspace-constants';
+import type { UserRole, WorkspaceWithOwner } from '@/core/db/schema';
 import { cn } from '@/core/lib/utils';
 import { ModuleIcon } from '@/core/registry/icon-resolver';
 import { useAppStore } from '@/core/stores/use-app-store';
 
 interface WorkspaceSwitcherProps {
-  workspaces: WorkspaceRow[];
+  workspaces: WorkspaceWithOwner[];
+  currentUserId: string;
+  userRole: UserRole;
+}
+
+function formatOwnerLabel(ws: WorkspaceWithOwner): string {
+  if (ws.ownerFullName && ws.ownerFullName.trim().length > 0) {
+    return ws.ownerFullName;
+  }
+  return ws.ownerEmail.split('@')[0] ?? ws.ownerEmail;
 }
 
 const newWorkspaceSchema = z.object({
@@ -27,7 +37,11 @@ const newWorkspaceSchema = z.object({
 
 type NewWorkspaceValues = z.infer<typeof newWorkspaceSchema>;
 
-export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
+export function WorkspaceSwitcher({
+  workspaces,
+  currentUserId,
+  userRole,
+}: WorkspaceSwitcherProps) {
   const router = useRouter();
   const { activeWorkspaceId, setActiveWorkspaceId } = useAppStore();
   const [open, setOpen] = useState(false);
@@ -45,10 +59,14 @@ export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
     defaultValues: { name: '' },
   });
 
-  const activeWorkspace =
-    workspaces.find((w) => w.id === activeWorkspaceId) ??
-    workspaces.find((w) => w.isDefault) ??
-    workspaces[0];
+  const isAdmin = userRole === 'admin';
+  const isAllSelected = isAdmin && activeWorkspaceId === ALL_WORKSPACES_ID;
+  const activeWorkspace = isAllSelected
+    ? undefined
+    : workspaces.find((w) => w.id === activeWorkspaceId) ??
+      workspaces.find((w) => w.userId === currentUserId && w.isDefault) ??
+      workspaces.find((w) => w.isDefault) ??
+      workspaces[0];
 
   function handleSelect(workspaceId: string) {
     setActiveWorkspaceId(workspaceId);
@@ -88,11 +106,17 @@ export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
         className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
       >
         <ModuleIcon
-          name={activeWorkspace?.icon ?? 'briefcase'}
+          name={isAllSelected ? 'layers' : (activeWorkspace?.icon ?? 'briefcase')}
           className="h-4 w-4 text-muted-foreground"
         />
-        <span className="max-w-[140px] truncate">
-          {activeWorkspace?.name ?? 'Chọn Workspace'}
+        <span className="max-w-[200px] truncate">
+          {isAllSelected
+            ? `Tất cả Workspaces (${workspaces.length})`
+            : activeWorkspace
+              ? isAdmin && activeWorkspace.userId !== currentUserId
+                ? `${activeWorkspace.name} · ${formatOwnerLabel(activeWorkspace)}`
+                : activeWorkspace.name
+              : 'Chọn Workspace'}
         </span>
         <ChevronsUpDown className="h-3.5 w-3.5 text-muted-foreground" />
       </button>
@@ -104,11 +128,36 @@ export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
           className="absolute left-0 top-full z-50 mt-2 w-64 rounded-xl border border-border bg-popover p-2 shadow-lg"
         >
           <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-            Workspaces
+            {isAdmin ? 'Tất cả Workspaces' : 'Workspace của bạn'}
           </div>
-          <div className="mt-1 space-y-0.5">
+          <div className="mt-1 max-h-64 space-y-0.5 overflow-y-auto">
+            {isAdmin && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={isAllSelected}
+                onClick={() => handleSelect(ALL_WORKSPACES_ID)}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm font-medium transition-colors hover:bg-accent',
+                  isAllSelected && 'bg-accent text-accent-foreground',
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <ModuleIcon
+                    name="layers"
+                    className="h-4 w-4 shrink-0 text-primary"
+                  />
+                  <span className="truncate">Tất cả Workspaces</span>
+                  <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                    {workspaces.length}
+                  </span>
+                </span>
+                {isAllSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+              </button>
+            )}
             {workspaces.map((ws) => {
               const isSelected = ws.id === activeWorkspace?.id;
+              const isOwn = ws.userId === currentUserId;
               return (
                 <button
                   key={ws.id}
@@ -117,34 +166,40 @@ export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
                   aria-selected={isSelected}
                   onClick={() => handleSelect(ws.id)}
                   className={cn(
-                    'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent',
+                    'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent',
                     isSelected && 'bg-accent text-accent-foreground',
                   )}
                 >
-                  <span className="flex items-center gap-2 truncate">
+                  <span className="flex min-w-0 items-center gap-2">
                     <ModuleIcon
                       name={ws.icon}
-                      className="h-4 w-4 text-muted-foreground"
+                      className="h-4 w-4 shrink-0 text-muted-foreground"
                     />
                     <span className="truncate">{ws.name}</span>
+                    {isAdmin && (
+                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        {isOwn ? 'Bạn' : formatOwnerLabel(ws)}
+                      </span>
+                    )}
                   </span>
-                  {isSelected && <Check className="h-3.5 w-3.5 text-primary" />}
+                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
                 </button>
               );
             })}
           </div>
 
-          <div className="mt-2 border-t border-border pt-2">
-            {!creating ? (
-              <button
-                type="button"
-                onClick={() => setCreating(true)}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Tạo Workspace mới
-              </button>
-            ) : (
+          {isAdmin && (
+            <div className="mt-2 border-t border-border pt-2">
+              {!creating ? (
+                <button
+                  type="button"
+                  onClick={() => setCreating(true)}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tạo Workspace mới
+                </button>
+              ) : (
               <form
                 onSubmit={handleSubmit(onCreateSubmit)}
                 className="space-y-2 p-1"
@@ -186,7 +241,8 @@ export function WorkspaceSwitcher({ workspaces }: WorkspaceSwitcherProps) {
                 </div>
               </form>
             )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>

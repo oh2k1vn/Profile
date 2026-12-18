@@ -18,6 +18,11 @@ export const activityLogPayloadSchema = z.object({
 
 export type ActivityLogPayload = z.infer<typeof activityLogPayloadSchema>;
 
+export const userRoleValues = ['admin', 'user'] as const;
+export type UserRole = (typeof userRoleValues)[number];
+
+export const allowedModulesSchema = z.array(z.string()).nullable();
+
 export const users = pgTable(
   'users',
   {
@@ -25,6 +30,9 @@ export const users = pgTable(
     email: text('email').notNull(),
     fullName: text('full_name'),
     avatarUrl: text('avatar_url'),
+    role: text('role').$type<UserRole>().default('user').notNull(),
+    isActive: boolean('is_active').default(true).notNull(),
+    createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -42,6 +50,7 @@ export const workspaces = pgTable(
     slug: text('slug').notNull(),
     icon: text('icon').default('briefcase').notNull(),
     isDefault: boolean('is_default').default(false).notNull(),
+    allowedModules: jsonb('allowed_modules').$type<string[] | null>().default(null),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -130,6 +139,10 @@ export const activityLogs = pgTable(
 
 export type UserRow = typeof users.$inferSelect;
 export type WorkspaceRow = typeof workspaces.$inferSelect;
+export interface WorkspaceWithOwner extends WorkspaceRow {
+  ownerEmail: string;
+  ownerFullName: string | null;
+}
 export type TagRow = typeof tags.$inferSelect;
 export type EntityTagRow = typeof entityTags.$inferSelect;
 export type ActivityLogRow = typeof activityLogs.$inferSelect;

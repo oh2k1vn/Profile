@@ -1,13 +1,13 @@
 'use client';
 
+import { signInAction } from '@/core/auth/actions';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Layers, Loader2, ShieldCheck } from 'lucide-react';
+import { Layers, Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { signInAction } from '@/core/auth/actions';
 
 const loginFormSchema = z.object({
   username: z.string().trim().min(1, 'Vui lòng nhập tài khoản'),
@@ -55,26 +55,15 @@ export default function LoginPage() {
               <Layers className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-semibold text-foreground">
-                Modular Hub
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                Đăng nhập vào hệ thống quản lý
-              </p>
+              <h1 className="text-lg font-semibold text-foreground">Modular Hub</h1>
+              <p className="text-xs text-muted-foreground">Đăng nhập vào hệ thống quản lý</p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Supabase
-          </span>
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
           <div className="space-y-1.5">
-            <label
-              htmlFor="username"
-              className="block text-sm font-medium text-foreground"
-            >
+            <label htmlFor="username" className="block text-sm font-medium text-foreground">
               Tài khoản
             </label>
             <input
@@ -86,17 +75,12 @@ export default function LoginPage() {
               {...register('username')}
             />
             {errors.username && (
-              <p className="text-xs text-destructive">
-                {errors.username.message}
-              </p>
+              <p className="text-xs text-destructive">{errors.username.message}</p>
             )}
           </div>
 
           <div className="space-y-1.5">
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-foreground"
-            >
+            <label htmlFor="password" className="block text-sm font-medium text-foreground">
               Mật khẩu
             </label>
             <input
@@ -108,9 +92,7 @@ export default function LoginPage() {
               {...register('password')}
             />
             {errors.password && (
-              <p className="text-xs text-destructive">
-                {errors.password.message}
-              </p>
+              <p className="text-xs text-destructive">{errors.password.message}</p>
             )}
           </div>
 

@@ -6,13 +6,13 @@ import { useEffect, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { signOutAction } from '@/core/auth/actions';
 import type { SessionUser } from '@/core/auth/session';
-import type { WorkspaceRow } from '@/core/db/schema';
+import type { WorkspaceWithOwner } from '@/core/db/schema';
 import { useAppStore } from '@/core/stores/use-app-store';
 import { WorkspaceSwitcher } from './workspace-switcher';
 
 interface TopHeaderProps {
   user: SessionUser;
-  workspaces: WorkspaceRow[];
+  workspaces: WorkspaceWithOwner[];
 }
 
 export function TopHeader({ user, workspaces }: TopHeaderProps) {
@@ -52,7 +52,11 @@ export function TopHeader({ user, workspaces }: TopHeaderProps) {
           <PanelLeft className="h-4 w-4" />
         </button>
 
-        <WorkspaceSwitcher workspaces={workspaces} />
+        <WorkspaceSwitcher
+          workspaces={workspaces}
+          currentUserId={user.id}
+          userRole={user.role}
+        />
       </div>
 
       <div className="flex items-center gap-2">

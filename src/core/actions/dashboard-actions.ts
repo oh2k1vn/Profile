@@ -1,8 +1,12 @@
 'use server';
 
 import { count, desc, eq } from 'drizzle-orm';
-import { z } from 'zod';
-import { getRequiredSessionUser } from '@/core/auth/session';
+import {
+  getRequiredSessionUser,
+  resolveWorkspaceScope,
+  type ResolvedWorkspaceScope,
+} from '@/core/auth/session';
+import { workspaceIdOrAllSchema } from '@/core/auth/workspace-constants';
 import { getDb, isDrizzleConfigured } from '@/core/db';
 import { scopeByOwner } from '@/core/db/helpers';
 import {
@@ -16,9 +20,10 @@ import {
   actionSuccess,
   type ActionResult,
 } from '@/core/types/action-result';
+import { createSupabaseAdminClient } from '@/core/utils/supabase/admin';
 import { createSupabaseServerClient } from '@/core/utils/supabase/server';
 
-const workspaceIdSchema = z.string().uuid('Workspace ID không hợp lệ');
+const workspaceIdSchema = workspaceIdOrAllSchema;
 
 export interface RecentActivityItem {
   id: string;
@@ -43,28 +48,48 @@ interface SupabaseActivityRow {
 }
 
 async function getSummaryViaSupabase(
-  userId: string,
-  workspaceId: string,
+  scope: ResolvedWorkspaceScope,
 ): Promise<DashboardSummary> {
-  const supabase = await createSupabaseServerClient();
+  const supabase = scope.isCrossUserAccess
+    ? createSupabaseAdminClient()
+    : await createSupabaseServerClient();
+
+  const wsQuery =
+    scope.mode === 'all'
+      ? supabase.from('workspaces').select('id', { count: 'exact', head: true })
+      : supabase
+          .from('workspaces')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', scope.userId);
+
+  const tagsQuery =
+    scope.mode === 'all'
+      ? supabase.from('tags').select('id', { count: 'exact', head: true })
+      : supabase
+          .from('tags')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', scope.userId)
+          .eq('workspace_id', scope.workspaceId);
+
+  const logsQuery =
+    scope.mode === 'all'
+      ? supabase
+          .from('activity_logs')
+          .select('id, entity_type, action, payload, created_at')
+          .order('created_at', { ascending: false })
+          .limit(5)
+      : supabase
+          .from('activity_logs')
+          .select('id, entity_type, action, payload, created_at')
+          .eq('user_id', scope.userId)
+          .eq('workspace_id', scope.workspaceId)
+          .order('created_at', { ascending: false })
+          .limit(5);
 
   const [wsRes, tagsRes, logsRes] = await Promise.all([
-    supabase
-      .from('workspaces')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId),
-    supabase
-      .from('tags')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .eq('workspace_id', workspaceId),
-    supabase
-      .from('activity_logs')
-      .select('id, entity_type, action, payload, created_at')
-      .eq('user_id', userId)
-      .eq('workspace_id', workspaceId)
-      .order('created_at', { ascending: false })
-      .limit(5),
+    wsQuery,
+    tagsQuery,
+    logsQuery,
   ]);
 
   const rows = (logsRes.data ?? []) as SupabaseActivityRow[];
@@ -91,10 +116,11 @@ export async function getDashboardSummaryAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
+    const scope = await resolveWorkspaceScope(sessionUser, parsed.data);
 
     if (!isDrizzleConfigured()) {
-      const summary = await getSummaryViaSupabase(user.id, parsed.data);
+      const summary = await getSummaryViaSupabase(scope);
       return actionSuccess(summary);
     }
 
@@ -103,26 +129,42 @@ export async function getDashboardSummaryAction(
 
       const [workspaceCountResult, tagCountResult, recentRows] =
         await Promise.all([
-          db
-            .select({ total: count() })
-            .from(workspaces)
-            .where(eq(workspaces.userId, user.id)),
-          db
-            .select({ total: count() })
-            .from(tags)
-            .where(scopeByOwner(tags, user.id, parsed.data)),
-          db
-            .select({
-              id: activityLogs.id,
-              entityType: activityLogs.entityType,
-              action: activityLogs.action,
-              payload: activityLogs.payload,
-              createdAt: activityLogs.createdAt,
-            })
-            .from(activityLogs)
-            .where(scopeByOwner(activityLogs, user.id, parsed.data))
-            .orderBy(desc(activityLogs.createdAt))
-            .limit(5),
+          scope.mode === 'all'
+            ? db.select({ total: count() }).from(workspaces)
+            : db
+                .select({ total: count() })
+                .from(workspaces)
+                .where(eq(workspaces.userId, scope.userId)),
+          scope.mode === 'all'
+            ? db.select({ total: count() }).from(tags)
+            : db
+                .select({ total: count() })
+                .from(tags)
+                .where(scopeByOwner(tags, scope.userId, scope.workspaceId)),
+          scope.mode === 'all'
+            ? db
+                .select({
+                  id: activityLogs.id,
+                  entityType: activityLogs.entityType,
+                  action: activityLogs.action,
+                  payload: activityLogs.payload,
+                  createdAt: activityLogs.createdAt,
+                })
+                .from(activityLogs)
+                .orderBy(desc(activityLogs.createdAt))
+                .limit(5)
+            : db
+                .select({
+                  id: activityLogs.id,
+                  entityType: activityLogs.entityType,
+                  action: activityLogs.action,
+                  payload: activityLogs.payload,
+                  createdAt: activityLogs.createdAt,
+                })
+                .from(activityLogs)
+                .where(scopeByOwner(activityLogs, scope.userId, scope.workspaceId))
+                .orderBy(desc(activityLogs.createdAt))
+                .limit(5),
         ]);
 
       return actionSuccess({
@@ -137,7 +179,7 @@ export async function getDashboardSummaryAction(
         })),
       });
     } catch {
-      const summary = await getSummaryViaSupabase(user.id, parsed.data);
+      const summary = await getSummaryViaSupabase(scope);
       return actionSuccess(summary);
     }
   } catch {

@@ -6,6 +6,7 @@ import {
   Layers,
   LayoutDashboard,
   Settings,
+  ShieldCheck,
   User,
   Users,
   Wallet,
@@ -20,6 +21,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   layers: Layers,
   'layout-dashboard': LayoutDashboard,
   settings: Settings,
+  'shield-check': ShieldCheck,
   user: User,
   users: Users,
   wallet: Wallet,
@@ -48,6 +50,8 @@ export function ModuleIcon({ name, className }: ModuleIconProps) {
       return <LayoutDashboard className={className} />;
     case 'settings':
       return <Settings className={className} />;
+    case 'shield-check':
+      return <ShieldCheck className={className} />;
     case 'user':
       return <User className={className} />;
     case 'users':

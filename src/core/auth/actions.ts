@@ -1,7 +1,11 @@
 'use server';
 
+import { eq } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { normalizeAccountToEmail } from '@/core/auth/account-utils';
+import { getDb, isDrizzleConfigured } from '@/core/db';
+import { users } from '@/core/db/schema';
 import {
   actionError,
   actionSuccess,
@@ -15,11 +19,6 @@ const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
-
-function normalizeAccountToEmail(username: string): string {
-  const trimmed = username.trim().toLowerCase();
-  return trimmed.includes('@') ? trimmed : `${trimmed}@modularhub.local`;
-}
 
 export async function signInAction(
   input: LoginInput,
@@ -36,13 +35,46 @@ export async function signInAction(
     const supabase = await createSupabaseServerClient();
     const email = normalizeAccountToEmail(parsed.data.username);
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data: signInData, error } = await supabase.auth.signInWithPassword({
       email,
       password: parsed.data.password,
     });
 
-    if (error) {
+    if (error || !signInData.user) {
       return actionError('Tài khoản hoặc mật khẩu không chính xác.');
+    }
+
+    let isActive = true;
+    if (isDrizzleConfigured()) {
+      try {
+        const db = getDb();
+        const [row] = await db
+          .select({ isActive: users.isActive })
+          .from(users)
+          .where(eq(users.id, signInData.user.id))
+          .limit(1);
+        if (row) {
+          isActive = row.isActive;
+        }
+      } catch {
+        // Ignore and check via Supabase below
+      }
+    } else {
+      const { data: row } = await supabase
+        .from('users')
+        .select('is_active')
+        .eq('id', signInData.user.id)
+        .maybeSingle();
+      if (row && row.is_active === false) {
+        isActive = false;
+      }
+    }
+
+    if (!isActive) {
+      await supabase.auth.signOut();
+      return actionError(
+        'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.',
+      );
     }
 
     return actionSuccess({ redirectTo: '/' });

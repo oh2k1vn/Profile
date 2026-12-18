@@ -17,6 +17,7 @@ import {
 } from '@/core/actions/dashboard-actions';
 import { signOutAction } from '@/core/auth/actions';
 import type { SessionUser } from '@/core/auth/session';
+import { ALL_WORKSPACES_ID } from '@/core/auth/workspace-constants';
 import { EmptyState } from '@/core/components/states/empty-state';
 import { ErrorState } from '@/core/components/states/error-state';
 import type { WorkspaceRow } from '@/core/db/schema';
@@ -34,12 +35,24 @@ export function DashboardOverview({
   workspaces,
 }: DashboardOverviewProps) {
   const activeWorkspaceId = useAppStore((state) => state.activeWorkspaceId);
-  const modules = getEnabledModules();
 
-  const activeWorkspace =
-    workspaces.find((w) => w.id === activeWorkspaceId) ??
-    workspaces.find((w) => w.isDefault) ??
-    workspaces[0];
+  const isAllWorkspaces =
+    user.role === 'admin' && activeWorkspaceId === ALL_WORKSPACES_ID;
+  const activeWorkspace = isAllWorkspaces
+    ? undefined
+    : workspaces.find((w) => w.id === activeWorkspaceId) ??
+      workspaces.find((w) => w.userId === user.id && w.isDefault) ??
+      workspaces.find((w) => w.isDefault) ??
+      workspaces[0];
+
+  const modules = getEnabledModules(
+    user.role,
+    activeWorkspace?.allowedModules,
+  );
+
+  const queryWorkspaceId = isAllWorkspaces
+    ? ALL_WORKSPACES_ID
+    : activeWorkspace?.id;
 
   const {
     data: summary,
@@ -48,13 +61,13 @@ export function DashboardOverview({
     error,
     refetch,
   } = useQuery<DashboardSummary, Error>({
-    queryKey: ['dashboard-summary', activeWorkspace?.id],
-    enabled: Boolean(activeWorkspace?.id),
+    queryKey: ['dashboard-summary', queryWorkspaceId],
+    enabled: Boolean(queryWorkspaceId),
     queryFn: async () => {
-      if (!activeWorkspace?.id) {
+      if (!queryWorkspaceId) {
         throw new Error('Không tìm thấy Workspace đang hoạt động.');
       }
-      const result = await getDashboardSummaryAction(activeWorkspace.id);
+      const result = await getDashboardSummaryAction(queryWorkspaceId);
       if (!result.success) {
         throw new Error(result.error);
       }
@@ -76,7 +89,9 @@ export function DashboardOverview({
           <p className="text-sm text-muted-foreground">
             Workspace hiện tại:{' '}
             <span className="font-medium text-foreground">
-              {activeWorkspace?.name ?? 'Personal'}
+              {isAllWorkspaces
+                ? `Tất cả Workspaces (${workspaces.length})`
+                : (activeWorkspace?.name ?? 'Personal')}
             </span>{' '}
             · Tài khoản:{' '}
             <span className="font-mono text-xs text-foreground">

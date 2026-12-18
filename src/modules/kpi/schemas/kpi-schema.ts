@@ -10,6 +10,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import { workspaceIdOrAllSchema } from '@/core/auth/workspace-constants';
 import { users, workspaces } from '@/core/db/schema/core';
 
 export const kpiCategoryValues = [
@@ -116,7 +117,7 @@ export const kpiTargets = pgTable(
 export const kpiItemInputSchema = z
   .object({
     id: z.string().uuid().optional(),
-    workspaceId: z.string().uuid('Workspace ID không hợp lệ'),
+    workspaceId: workspaceIdOrAllSchema,
     title: z
       .string()
       .trim()
@@ -146,7 +147,7 @@ export const kpiItemInputSchema = z
   );
 
 export const kpiTargetInputSchema = z.object({
-  workspaceId: z.string().uuid('Workspace ID không hợp lệ'),
+  workspaceId: workspaceIdOrAllSchema,
   periodKey: z
     .string()
     .regex(/^\d{4}-Q[1-4]$/, 'Kỳ KPI phải có định dạng YYYY-Q1..Q4'),

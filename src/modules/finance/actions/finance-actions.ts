@@ -3,7 +3,12 @@
 import { and, desc, eq, type SQL } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { getRequiredSessionUser } from '@/core/auth/session';
+import {
+  getRequiredSessionUser,
+  resolveWorkspaceScope,
+  type ResolvedWorkspaceScope,
+} from '@/core/auth/session';
+import { workspaceIdOrAllSchema } from '@/core/auth/workspace-constants';
 import { getDb, isDrizzleConfigured } from '@/core/db';
 import { scopeByOwner } from '@/core/db/helpers';
 import { activityLogs } from '@/core/db/schema/core';
@@ -12,6 +17,7 @@ import {
   actionSuccess,
   type ActionResult,
 } from '@/core/types/action-result';
+import { createSupabaseAdminClient } from '@/core/utils/supabase/admin';
 import { createSupabaseServerClient } from '@/core/utils/supabase/server';
 import { FINANCE_PAGE_SIZE, TRANSACTION_CATEGORY_META } from '../constants';
 import {
@@ -45,7 +51,7 @@ import type {
 } from '../types';
 
 const filterSchema = z.object({
-  workspaceId: z.string().uuid('Workspace ID không hợp lệ'),
+  workspaceId: workspaceIdOrAllSchema,
   periodKey: z.string().regex(/^\d{4}-\d{2}$/, 'Kỳ phải có định dạng YYYY-MM'),
   flowType: z.enum([...flowTypeValues, 'all']).optional().default('all'),
   category: z
@@ -58,7 +64,7 @@ const filterSchema = z.object({
 
 const deleteSchema = z.object({
   id: z.string().uuid(),
-  workspaceId: z.string().uuid(),
+  workspaceId: workspaceIdOrAllSchema,
 });
 
 interface SupabaseDebtRow {
@@ -327,30 +333,40 @@ function applyTxFilters(
 }
 
 async function getOverviewViaSupabase(
-  userId: string,
+  scope: ResolvedWorkspaceScope,
   params: z.infer<typeof filterSchema>,
 ): Promise<FinanceOverviewResult> {
-  const supabase = await createSupabaseServerClient();
+  const supabase = scope.isCrossUserAccess
+    ? createSupabaseAdminClient()
+    : await createSupabaseServerClient();
+
+  const baseTxQuery = supabase
+    .from('finance_transactions')
+    .select(
+      'id, workspace_id, debt_id, title, flow_type, category, amount, transaction_date, period_key, metadata, created_at, updated_at',
+    )
+    .eq('period_key', params.periodKey)
+    .order('transaction_date', { ascending: false })
+    .order('created_at', { ascending: false });
+
+  const baseDebtQuery = supabase
+    .from('finance_debts')
+    .select(
+      'id, workspace_id, name, debt_type, direction, principal_amount, remaining_amount, interest_rate, due_date, status, metadata, created_at, updated_at',
+    )
+    .order('created_at', { ascending: false });
 
   const [txRes, debtRes] = await Promise.all([
-    supabase
-      .from('finance_transactions')
-      .select(
-        'id, workspace_id, debt_id, title, flow_type, category, amount, transaction_date, period_key, metadata, created_at, updated_at',
-      )
-      .eq('user_id', userId)
-      .eq('workspace_id', params.workspaceId)
-      .eq('period_key', params.periodKey)
-      .order('transaction_date', { ascending: false })
-      .order('created_at', { ascending: false }),
-    supabase
-      .from('finance_debts')
-      .select(
-        'id, workspace_id, name, debt_type, direction, principal_amount, remaining_amount, interest_rate, due_date, status, metadata, created_at, updated_at',
-      )
-      .eq('user_id', userId)
-      .eq('workspace_id', params.workspaceId)
-      .order('created_at', { ascending: false }),
+    scope.mode === 'all'
+      ? baseTxQuery
+      : baseTxQuery
+          .eq('user_id', scope.userId)
+          .eq('workspace_id', scope.workspaceId),
+    scope.mode === 'all'
+      ? baseDebtQuery
+      : baseDebtQuery
+          .eq('user_id', scope.userId)
+          .eq('workspace_id', scope.workspaceId),
   ]);
 
   const periodTransactions = (
@@ -385,19 +401,41 @@ export async function getFinanceOverviewAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
     const params = parsed.data;
+    const scope = await resolveWorkspaceScope(sessionUser, params.workspaceId);
 
     if (!isDrizzleConfigured()) {
-      return actionSuccess(await getOverviewViaSupabase(user.id, params));
+      return actionSuccess(await getOverviewViaSupabase(scope, params));
     }
 
     try {
       const db = getDb();
-      const txScope = and(
-        scopeByOwner(financeTransactions, user.id, params.workspaceId),
-        eq(financeTransactions.periodKey, params.periodKey),
-      ) as SQL;
+      const txScope =
+        scope.mode === 'all'
+          ? eq(financeTransactions.periodKey, params.periodKey)
+          : (and(
+              scopeByOwner(financeTransactions, scope.userId, scope.workspaceId),
+              eq(financeTransactions.periodKey, params.periodKey),
+            ) as SQL);
+
+      const debtsQuery = db
+        .select({
+          id: financeDebts.id,
+          workspaceId: financeDebts.workspaceId,
+          name: financeDebts.name,
+          debtType: financeDebts.debtType,
+          direction: financeDebts.direction,
+          principalAmount: financeDebts.principalAmount,
+          remainingAmount: financeDebts.remainingAmount,
+          interestRate: financeDebts.interestRate,
+          dueDate: financeDebts.dueDate,
+          status: financeDebts.status,
+          metadata: financeDebts.metadata,
+          createdAt: financeDebts.createdAt,
+          updatedAt: financeDebts.updatedAt,
+        })
+        .from(financeDebts);
 
       const [rawTxs, rawDebts] = await Promise.all([
         db
@@ -421,25 +459,12 @@ export async function getFinanceOverviewAction(
             desc(financeTransactions.transactionDate),
             desc(financeTransactions.createdAt),
           ),
-        db
-          .select({
-            id: financeDebts.id,
-            workspaceId: financeDebts.workspaceId,
-            name: financeDebts.name,
-            debtType: financeDebts.debtType,
-            direction: financeDebts.direction,
-            principalAmount: financeDebts.principalAmount,
-            remainingAmount: financeDebts.remainingAmount,
-            interestRate: financeDebts.interestRate,
-            dueDate: financeDebts.dueDate,
-            status: financeDebts.status,
-            metadata: financeDebts.metadata,
-            createdAt: financeDebts.createdAt,
-            updatedAt: financeDebts.updatedAt,
-          })
-          .from(financeDebts)
-          .where(scopeByOwner(financeDebts, user.id, params.workspaceId))
-          .orderBy(desc(financeDebts.createdAt)),
+        (scope.mode === 'all'
+          ? debtsQuery
+          : debtsQuery.where(
+              scopeByOwner(financeDebts, scope.userId, scope.workspaceId),
+            )
+        ).orderBy(desc(financeDebts.createdAt)),
       ]);
 
       const periodTransactions: FinanceTransactionDTO[] = rawTxs.map((r) => ({
@@ -490,7 +515,7 @@ export async function getFinanceOverviewAction(
         analytics,
       });
     } catch {
-      return actionSuccess(await getOverviewViaSupabase(user.id, params));
+      return actionSuccess(await getOverviewViaSupabase(scope, params));
     }
   } catch {
     return actionError('Không thể tải dữ liệu tài chính.');
@@ -504,6 +529,7 @@ async function logFinanceActivity(
   entityId: string,
   action: string,
   title: string,
+  useAdminClient = false,
 ): Promise<void> {
   if (isDrizzleConfigured()) {
     try {
@@ -521,7 +547,9 @@ async function logFinanceActivity(
       // Fallback below
     }
   }
-  const supabase = await createSupabaseServerClient();
+  const supabase = useAdminClient
+    ? createSupabaseAdminClient()
+    : await createSupabaseServerClient();
   await supabase.from('activity_logs').insert({
     user_id: userId,
     workspace_id: workspaceId,
@@ -537,6 +565,7 @@ async function applyDebtPayment(
   workspaceId: string,
   debtId: string,
   paidAmount: number,
+  useAdminClient = false,
 ): Promise<void> {
   if (isDrizzleConfigured()) {
     try {
@@ -588,7 +617,9 @@ async function applyDebtPayment(
     }
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = useAdminClient
+    ? createSupabaseAdminClient()
+    : await createSupabaseServerClient();
   const { data: existing } = await supabase
     .from('finance_debts')
     .select('debt_type, remaining_amount, metadata')
@@ -638,8 +669,9 @@ export async function upsertDebtAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
     const data = parsed.data;
+    const scope = await resolveWorkspaceScope(sessionUser, data.workspaceId);
     const direction: DebtDirection =
       data.debtType === 'friend_loan' ? data.direction : 'payable';
     const status: DebtStatus =
@@ -711,10 +743,12 @@ export async function upsertDebtAction(
               updatedAt: new Date(),
             })
             .where(
-              and(
-                eq(financeDebts.id, data.id),
-                scopeByOwner(financeDebts, user.id, data.workspaceId),
-              ),
+              scope.mode === 'all'
+                ? eq(financeDebts.id, data.id)
+                : and(
+                    eq(financeDebts.id, data.id),
+                    scopeByOwner(financeDebts, scope.userId, scope.workspaceId),
+                  ),
             )
             .returning({ id: financeDebts.id });
           savedId = updated?.id;
@@ -722,8 +756,8 @@ export async function upsertDebtAction(
           const [inserted] = await db
             .insert(financeDebts)
             .values({
-              userId: user.id,
-              workspaceId: data.workspaceId,
+              userId: scope.userId,
+              workspaceId: scope.workspaceId,
               name: data.name,
               debtType: data.debtType,
               direction,
@@ -743,10 +777,12 @@ export async function upsertDebtAction(
     }
 
     if (!savedId) {
-      const supabase = await createSupabaseServerClient();
+      const supabase = scope.isCrossUserAccess
+        ? createSupabaseAdminClient()
+        : await createSupabaseServerClient();
       const payload = {
-        user_id: user.id,
-        workspace_id: data.workspaceId,
+        user_id: scope.userId,
+        workspace_id: scope.workspaceId,
         name: data.name,
         debt_type: data.debtType,
         direction,
@@ -760,12 +796,32 @@ export async function upsertDebtAction(
       };
 
       if (data.id) {
-        const { data: updated } = await supabase
+        const updateQuery = supabase
           .from('finance_debts')
-          .update(payload)
-          .eq('id', data.id)
-          .eq('user_id', user.id)
-          .eq('workspace_id', data.workspaceId)
+          .update(
+            scope.mode === 'all'
+              ? {
+                  name: data.name,
+                  debt_type: data.debtType,
+                  direction,
+                  principal_amount: data.principalAmount,
+                  remaining_amount: data.remainingAmount,
+                  interest_rate: data.interestRate,
+                  due_date: dueDate,
+                  status,
+                  metadata,
+                  updated_at: new Date().toISOString(),
+                }
+              : payload,
+          )
+          .eq('id', data.id);
+        const { data: updated } = await (
+          scope.mode === 'all'
+            ? updateQuery
+            : updateQuery
+                .eq('user_id', scope.userId)
+                .eq('workspace_id', scope.workspaceId)
+        )
           .select('id')
           .single();
         savedId = updated?.id as string | undefined;
@@ -784,12 +840,13 @@ export async function upsertDebtAction(
     }
 
     await logFinanceActivity(
-      user.id,
-      data.workspaceId,
+      scope.userId,
+      scope.workspaceId,
       'finance_debt',
       savedId,
       data.id ? 'updated' : 'created',
       data.name,
+      scope.isCrossUserAccess,
     );
 
     revalidatePath('/finance');
@@ -810,7 +867,8 @@ export async function deleteDebtAction(input: {
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
+    const scope = await resolveWorkspaceScope(sessionUser, parsed.data.workspaceId);
     let deleted = false;
 
     if (isDrizzleConfigured()) {
@@ -819,10 +877,12 @@ export async function deleteDebtAction(input: {
         const [row] = await db
           .delete(financeDebts)
           .where(
-            and(
-              eq(financeDebts.id, parsed.data.id),
-              scopeByOwner(financeDebts, user.id, parsed.data.workspaceId),
-            ),
+            scope.mode === 'all'
+              ? eq(financeDebts.id, parsed.data.id)
+              : and(
+                  eq(financeDebts.id, parsed.data.id),
+                  scopeByOwner(financeDebts, scope.userId, scope.workspaceId),
+                ),
           )
           .returning({ id: financeDebts.id });
         deleted = Boolean(row?.id);
@@ -832,13 +892,20 @@ export async function deleteDebtAction(input: {
     }
 
     if (!deleted) {
-      const supabase = await createSupabaseServerClient();
-      const { error } = await supabase
+      const supabase = scope.isCrossUserAccess
+        ? createSupabaseAdminClient()
+        : await createSupabaseServerClient();
+      const delQuery = supabase
         .from('finance_debts')
         .delete()
-        .eq('id', parsed.data.id)
-        .eq('user_id', user.id)
-        .eq('workspace_id', parsed.data.workspaceId);
+        .eq('id', parsed.data.id);
+      const { error } = await (
+        scope.mode === 'all'
+          ? delQuery
+          : delQuery
+              .eq('user_id', scope.userId)
+              .eq('workspace_id', scope.workspaceId)
+      );
       deleted = !error;
     }
 
@@ -866,8 +933,9 @@ export async function upsertTransactionAction(
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
     const data = parsed.data;
+    const scope = await resolveWorkspaceScope(sessionUser, data.workspaceId);
     const periodKey = data.transactionDate.slice(0, 7);
     const debtId = data.debtId && data.debtId.length > 0 ? data.debtId : null;
     const metadata = transactionMetadataSchema.parse({
@@ -895,10 +963,12 @@ export async function upsertTransactionAction(
               updatedAt: new Date(),
             })
             .where(
-              and(
-                eq(financeTransactions.id, data.id),
-                scopeByOwner(financeTransactions, user.id, data.workspaceId),
-              ),
+              scope.mode === 'all'
+                ? eq(financeTransactions.id, data.id)
+                : and(
+                    eq(financeTransactions.id, data.id),
+                    scopeByOwner(financeTransactions, scope.userId, scope.workspaceId),
+                  ),
             )
             .returning({ id: financeTransactions.id });
           savedId = updated?.id;
@@ -906,8 +976,8 @@ export async function upsertTransactionAction(
           const [inserted] = await db
             .insert(financeTransactions)
             .values({
-              userId: user.id,
-              workspaceId: data.workspaceId,
+              userId: scope.userId,
+              workspaceId: scope.workspaceId,
               debtId,
               title: data.title,
               flowType: data.flowType,
@@ -926,10 +996,12 @@ export async function upsertTransactionAction(
     }
 
     if (!savedId) {
-      const supabase = await createSupabaseServerClient();
+      const supabase = scope.isCrossUserAccess
+        ? createSupabaseAdminClient()
+        : await createSupabaseServerClient();
       const payload = {
-        user_id: user.id,
-        workspace_id: data.workspaceId,
+        user_id: scope.userId,
+        workspace_id: scope.workspaceId,
         debt_id: debtId,
         title: data.title,
         flow_type: data.flowType,
@@ -942,12 +1014,31 @@ export async function upsertTransactionAction(
       };
 
       if (data.id) {
-        const { data: updated } = await supabase
+        const updateQuery = supabase
           .from('finance_transactions')
-          .update(payload)
-          .eq('id', data.id)
-          .eq('user_id', user.id)
-          .eq('workspace_id', data.workspaceId)
+          .update(
+            scope.mode === 'all'
+              ? {
+                  debt_id: debtId,
+                  title: data.title,
+                  flow_type: data.flowType,
+                  category: data.category,
+                  amount: data.amount,
+                  transaction_date: data.transactionDate,
+                  period_key: periodKey,
+                  metadata,
+                  updated_at: new Date().toISOString(),
+                }
+              : payload,
+          )
+          .eq('id', data.id);
+        const { data: updated } = await (
+          scope.mode === 'all'
+            ? updateQuery
+            : updateQuery
+                .eq('user_id', scope.userId)
+                .eq('workspace_id', scope.workspaceId)
+        )
           .select('id')
           .single();
         savedId = updated?.id as string | undefined;
@@ -966,16 +1057,23 @@ export async function upsertTransactionAction(
     }
 
     if (!data.id && debtId && TRANSACTION_CATEGORY_META[data.category].isDebtRelated) {
-      await applyDebtPayment(user.id, data.workspaceId, debtId, data.amount);
+      await applyDebtPayment(
+        scope.userId,
+        scope.workspaceId,
+        debtId,
+        data.amount,
+        scope.isCrossUserAccess,
+      );
     }
 
     await logFinanceActivity(
-      user.id,
-      data.workspaceId,
+      scope.userId,
+      scope.workspaceId,
       'finance_transaction',
       savedId,
       data.id ? 'updated' : 'created',
       data.title,
+      scope.isCrossUserAccess,
     );
 
     revalidatePath('/finance');
@@ -996,7 +1094,8 @@ export async function deleteTransactionAction(input: {
   }
 
   try {
-    const user = await getRequiredSessionUser();
+    const sessionUser = await getRequiredSessionUser();
+    const scope = await resolveWorkspaceScope(sessionUser, parsed.data.workspaceId);
     let deleted = false;
 
     if (isDrizzleConfigured()) {
@@ -1005,10 +1104,12 @@ export async function deleteTransactionAction(input: {
         const [row] = await db
           .delete(financeTransactions)
           .where(
-            and(
-              eq(financeTransactions.id, parsed.data.id),
-              scopeByOwner(financeTransactions, user.id, parsed.data.workspaceId),
-            ),
+            scope.mode === 'all'
+              ? eq(financeTransactions.id, parsed.data.id)
+              : and(
+                  eq(financeTransactions.id, parsed.data.id),
+                  scopeByOwner(financeTransactions, scope.userId, scope.workspaceId),
+                ),
           )
           .returning({ id: financeTransactions.id });
         deleted = Boolean(row?.id);
@@ -1018,13 +1119,20 @@ export async function deleteTransactionAction(input: {
     }
 
     if (!deleted) {
-      const supabase = await createSupabaseServerClient();
-      const { error } = await supabase
+      const supabase = scope.isCrossUserAccess
+        ? createSupabaseAdminClient()
+        : await createSupabaseServerClient();
+      const delQuery = supabase
         .from('finance_transactions')
         .delete()
-        .eq('id', parsed.data.id)
-        .eq('user_id', user.id)
-        .eq('workspace_id', parsed.data.workspaceId);
+        .eq('id', parsed.data.id);
+      const { error } = await (
+        scope.mode === 'all'
+          ? delQuery
+          : delQuery
+              .eq('user_id', scope.userId)
+              .eq('workspace_id', scope.workspaceId)
+      );
       deleted = !error;
     }
 
